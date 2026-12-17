@@ -1,36 +1,302 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Crystal People (Lite)
 
-## Getting Started
+A monthly employee performance check-in platform. Managers score each direct
+report from 1–5 on **Output Quality**, **Attendance** and **Teamwork**, write one
+honest paragraph, and submit. Employees see their own history, how it has moved
+over time, and an **AI Growth Coach** summary drawn only from what their manager
+actually wrote.
 
-First, run the development server:
+Built with Next.js (App Router) + TypeScript, Tailwind CSS v4, Supabase
+PostgreSQL, Recharts, Lucide icons and the Google Gemini API.
+
+---
+
+## 1. Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local        # then fill in the values (section 3)
+# run supabase/schema.sql then supabase/seed.sql in the Supabase SQL editor
+npm run dev                       # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then pick any demo account on the sign-in screen — there are no passwords.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Requires Node.js 20.9+.** Developed and tested on Node v24.14.1 / npm 11.11.0.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## 2. Project structure
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/
+  app/
+    layout.tsx                      Root layout, fonts, metadata
+    globals.css                     Design tokens (colour, radius, shadow) + base styles
+    page.tsx                        Sign-in: the demo user picker
+    error.tsx  not-found.tsx        Global error and 404 screens
+    (app)/                          Everything behind a demo session
+      layout.tsx                    Session gate + app shell
+      manager/page.tsx              Manager dashboard (team overview)
+      manager/review/[employeeId]/  Review form + that person's history
+      me/page.tsx                   Employee: scores, trends, coach, timeline
+      about/page.tsx                Demo credentials + security notes
+    api/
+      reviews/route.ts              POST a review (validation + authorisation)
+      coach/route.ts                POST for an AI growth summary
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+  components/
+    ui/          Card, Button, Badge, Avatar, Skeleton, StatTile,
+                 score displays, empty/error/setup states
+    layout/      AppShell, Nav, Logo, RoleBadge, UserSwitcher
+    manager/     TeamTable, ReviewForm, RatingControl, MonthSelect
+    employee/    ReviewTimeline, trend charts, GrowthCoachPanel
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+  lib/
+    auth/        demo-users.ts (the hardcoded directory), session.ts, actions.ts
+    db/          employees.ts, reviews.ts, mappers.ts, errors.ts, safe.ts
+    supabase/    server.ts — the only place the service-role key is read
+    ai/          gemini.ts (transport), growth-coach.ts (prompt + validation),
+                 cache.ts, errors.ts
+    validation/  review.ts — Zod schemas shared by form and server
+    utils/       cn.ts, month.ts, score.ts
+    types.ts     Domain types and database row types
 
-## Deploy on Vercel
+supabase/
+  schema.sql     Tables, constraints, indexes, trigger, RLS
+  seed.sql       2 managers, 5 employees, 19 reviews
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**Layering.** UI components never touch the database. Pages call `src/lib/db/*`,
+which is the only code that talks to Supabase, and which is marked `server-only`
+so importing it from a Client Component is a build error. Database rows
+(`snake_case`) are mapped to domain types (`camelCase`) at that boundary, so no
+component depends on column naming.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## 3. Environment variables
+
+Copy `.env.example` to `.env.local`. **Every variable is server-only** — none is
+prefixed `NEXT_PUBLIC_`, so none is bundled into client JavaScript.
+
+| Variable | Required | What it is |
+|---|---|---|
+| `SUPABASE_URL` | yes | Supabase → Project Settings → Data API → Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes | Project Settings → API keys → `service_role` |
+| `GEMINI_API_KEY` | no | https://aistudio.google.com/apikey — free tier is enough |
+| `GEMINI_MODEL` | no | Defaults to `gemini-2.5-flash` |
+
+Without `GEMINI_API_KEY` the whole app still works; the Growth Coach panel shows
+a clear "not configured" state. Without the Supabase variables every data screen
+shows a "Database setup required" panel that names the missing variables rather
+than crashing.
+
+`.env.local` is gitignored. `.env.example` is committed and contains no secrets.
+
+---
+
+## 4. Supabase setup
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** and run **`supabase/schema.sql`** in full.
+3. Then run **`supabase/seed.sql`** in full.
+4. Copy the project URL and the `service_role` key into `.env.local`.
+5. Restart the dev server (Next.js reads env at boot).
+
+Both scripts are idempotent — re-running them changes nothing. To verify:
+
+```sql
+select (select count(*) from public.employees) as employees,   -- expect 7
+       (select count(*) from public.reviews)   as reviews;     -- expect 19
+```
+
+### Schema
+
+**`employees`** — managers and employees in one table, so a review can reference
+either side by foreign key and a manager is simply an employee others point at
+via `manager_id`.
+
+**`reviews`** — one row per employee per month:
+
+| Constraint | Purpose |
+|---|---|
+| `reviews_unique_employee_month` | **UNIQUE (employee_id, review_month)** — the duplicate guard |
+| `reviews_month_is_first_day` | `review_month` is always the 1st, so uniqueness is per calendar month |
+| `output_quality / attendance / teamwork between 1 and 5` | Scores cannot leave the scale |
+| `length(trim(comment)) >= 20` | No empty feedback |
+| `reviews_no_self_review` | A manager cannot review themselves |
+| FK to `employees` | Reviews cannot reference people who do not exist |
+| `reviews_set_updated_at` trigger | Maintains `updated_at` |
+
+### Seed data
+
+| Person | Role | Reports to | History | Why it is there |
+|---|---|---|---|---|
+| Priya Raghavan | manager | — | — | Main manager, 4 reports |
+| Daniel Osei | manager | — | — | Second manager, 1 report — proves team isolation |
+| Aarav Mehta | employee | Priya | 6 months, improving | The upward-trend story |
+| Lena Fischer | employee | Priya | 6 months, consistently high | The steady high performer |
+| Marcus Hale | employee | Priya | 6 months, recurring attendance issue | Gives the AI a real recurring theme |
+| Noah Bergström | employee | Priya | **none** | Exercises every empty state |
+| Sofia Duarte | employee | Daniel | 1 review | Exercises the short-history path |
+
+History runs June–November 2026. **December 2026 is deliberately left
+unreviewed** so you can submit a live review during evaluation.
+
+---
+
+## 5. Demo credentials
+
+No passwords. Pick an account on the sign-in screen, or switch at any time from
+the user switcher at the bottom of the sidebar (top-right on mobile). The same
+list is on the **About this demo** page inside the app.
+
+**Managers**
+
+| Name | Email | What you will see |
+|---|---|---|
+| Priya Raghavan | `priya.raghavan@crystal.example` | 4 engineers with six months of history |
+| Daniel Osei | `daniel.osei@crystal.example` | 1 designer — a smaller team to compare |
+
+**Employees**
+
+| Name | Email | What you will see |
+|---|---|---|
+| Aarav Mehta | `aarav.mehta@crystal.example` | Six months of steadily improving scores |
+| Lena Fischer | `lena.fischer@crystal.example` | Consistently high performer |
+| Marcus Hale | `marcus.hale@crystal.example` | Strong output, a recurring attendance pattern |
+| Noah Bergström | `noah.bergstrom@crystal.example` | No reviews yet — empty states |
+| Sofia Duarte | `sofia.duarte@crystal.example` | A single review — short-history path |
+
+### Suggested evaluation path
+
+1. Sign in as **Priya Raghavan** → team overview, December shows 0 of 4 written.
+2. Open **Noah Bergström** → empty history, write his first review and submit.
+3. Open him again → the month is now locked; the duplicate rule is visible.
+4. Switch to **Noah** in the sidebar → the review you just wrote is on his page.
+5. Switch to **Marcus Hale** → six months of trends and the recurring attendance
+   theme; the AI Growth Coach picks it up without being told.
+6. Switch to **Daniel Osei** → he sees only Sofia, never Priya's team.
+
+---
+
+## 6. Features implemented
+
+**Manager**
+- Dashboard with team size, reviews written this month, team average, and a
+  count of people with no history at all.
+- Team table (desktop) / stacked cards (mobile): latest month, per-dimension
+  scores, overall score, and this month's status per person.
+- Review screen with a month picker (the month lives in the URL, so it survives
+  a refresh and can be shared), three 1–5 rating controls built as real radio
+  groups, a feedback textarea with a live character counter, and inline
+  validation.
+- Already-reviewed months are read-only with an explanation, not a silent
+  failure.
+- Full prior history and a dimension trend chart for context while reviewing.
+- Submission confirmation with the resulting overall score.
+
+**Employee**
+- Only ever the signed-in employee's own reviews — scoped at the query level.
+- Stat tiles: latest overall, month-on-month change, reviews on record,
+  strongest dimension.
+- Overall score trend (area chart) and a per-dimension chart (Recharts).
+- Month-by-month timeline with all three scores, the manager's comment and who
+  wrote it.
+- AI Growth Coach panel.
+
+**AI Growth Coach**
+- Summary, observed improvements, recurring development areas, and 2–3
+  actionable suggestions.
+- Analyses only the employee's real review rows from the database.
+- Structured JSON output via Gemini's `responseSchema`, then parsed and
+  validated with Zod before anything renders.
+- Distinct, specific handling for: no history, missing API key, rate limiting,
+  malformed JSON, schema mismatch, blocked prompts, truncated output, upstream
+  errors and timeouts.
+- Results are cached in-process for 15 minutes, keyed on a fingerprint of the
+  review history, so a new review invalidates it immediately and page reloads
+  do not burn free-tier quota.
+
+**Throughout**
+- Loading skeletons on every data region via Suspense boundaries.
+- Purpose-written empty states, error states and a setup-required state.
+- Responsive from 320px to 1920px.
+- Visible focus rings, `role="meter"` on score bars, `aria-live` loading
+  announcements, and `prefers-reduced-motion` support.
+
+---
+
+## 7. Security model
+
+The assignment permits hardcoded users, so sign-in is a demo user picker:
+choosing a user sets an `httpOnly` cookie holding that user's id. **This is not
+production authentication** — anyone who can reach the app can become any demo
+user. The app says so on its own About page rather than implying otherwise.
+
+Within that constraint the prototype is locked down as far as is practical:
+
+- **Row Level Security is ON for both tables with no policies**, so the `anon`
+  and `authenticated` Supabase roles can read and write *nothing* through the
+  public API. All access goes through the server-side service-role client.
+- The Supabase module is marked `server-only`, which makes importing the
+  service-role key into a Client Component a build error.
+- The manager id on a submitted review comes from the session cookie, never the
+  request body, so a client cannot submit a review as somebody else.
+- A manager can only read or write reviews for their own direct reports; an
+  employee can only read their own. Both are enforced server-side on every
+  request, not just hidden in the UI.
+- Every write is re-validated against the Zod schema on the server regardless of
+  what the form did.
+- One review per employee per month is a database constraint. The API also
+  pre-checks it to give a friendly message, and catches the unique violation to
+  handle two submissions racing.
+
+**For production** you would: adopt Supabase Auth, add `auth_user_id` to
+`employees`, enable per-user RLS policies (examples are included, commented out,
+at the bottom of `supabase/schema.sql`), drop the service-role key from the
+request path in favour of the caller's JWT, add an audit trail for review edits,
+and rate-limit the AI endpoint per user.
+
+### AI guardrails
+
+- The model receives only review rows that already exist in the database.
+- The response schema contains **no score fields**, so the model structurally
+  cannot change a score.
+- The system instruction forbids inventing projects, dates, metrics or quotes,
+  and forbids any comment on promotion, pay, performance plans or termination.
+- Output failing validation is rejected and surfaced as an error, never shown.
+- With no review history the model is not called at all.
+
+---
+
+## 8. Scripts
+
+```bash
+npm run dev     # dev server
+npm run build   # production build (runs TypeScript)
+npm start       # serve the production build
+npm run lint    # ESLint
+npx tsc --noEmit  # type check only
+```
+
+---
+
+## 9. Deployment (Vercel)
+
+1. Push the repository to GitHub.
+2. Import it at [vercel.com/new](https://vercel.com/new) — the Next.js preset is
+   detected automatically.
+3. Add `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `GEMINI_API_KEY` as
+   **Environment Variables** (all environments). Do not mark any of them as
+   public.
+4. Deploy. No other configuration is needed; the app has no build-time database
+   dependency.
+
+The same three variables work on any Node host — `npm run build && npm start`.
+
+Two notes for a serverless deployment: the AI response cache is per-instance, so
+a cold start just costs one extra Gemini call; and Gemini's free tier is rate
+limited per minute, which the UI surfaces as a retryable "rate limit reached"
+state rather than a crash.
