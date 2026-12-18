@@ -22,29 +22,50 @@ function StatusBadge({ reviewed }: { reviewed: boolean }) {
   );
 }
 
+/**
+ * Three bare numbers are unreadable without knowing which dimension each one
+ * is. Each cell carries a one-letter key with the full name available to
+ * assistive tech and on hover, and the column header spells the keys out.
+ */
+const SCORE_KEYS = [
+  { dimension: "outputQuality", initial: "Q" },
+  { dimension: "attendance", initial: "A" },
+  { dimension: "teamwork", initial: "T" },
+] as const;
+
 function LatestScores({ member }: { member: TeamMemberSummary }) {
   const review = member.latestReview;
   if (!review) {
     return <span className="text-[13px] text-ink-400">No reviews yet</span>;
   }
 
-  const values: Array<[string, number]> = [
-    [DIMENSION_LABELS.outputQuality, review.outputQuality],
-    [DIMENSION_LABELS.attendance, review.attendance],
-    [DIMENSION_LABELS.teamwork, review.teamwork],
-  ];
-
   return (
     <div className="flex items-center gap-1.5">
-      {values.map(([label, value]) => (
-        <span
-          key={label}
-          title={`${label}: ${value}/5`}
-          className="inline-flex size-6 items-center justify-center rounded-md bg-canvas text-[12px] font-semibold tabular-nums text-ink-700 ring-1 ring-inset ring-line"
-        >
-          {value}
-        </span>
-      ))}
+      {SCORE_KEYS.map(({ dimension, initial }) => {
+        const label = DIMENSION_LABELS[dimension];
+        const value = review[dimension];
+        return (
+          <span
+            key={dimension}
+            title={`${label}: ${value} out of 5`}
+            className="inline-flex flex-col items-center gap-0.5"
+          >
+            <span
+              aria-hidden
+              className="text-[9px] font-semibold uppercase tracking-[0.08em] text-ink-400"
+            >
+              {initial}
+            </span>
+            <span
+              aria-hidden
+              className="inline-flex size-6 items-center justify-center rounded-md bg-canvas text-[12px] font-semibold tabular-nums text-ink-700 ring-1 ring-inset ring-line"
+            >
+              {value}
+            </span>
+            <span className="sr-only">{`${label}: ${value} out of 5`}</span>
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -76,17 +97,26 @@ export function TeamTable({
               {[
                 { label: "Team member", className: "" },
                 { label: "Latest review", className: "hidden xl:table-cell" },
-                { label: "Scores", className: "" },
+                {
+                  label: "Scores",
+                  className: "",
+                  hint: "Q Quality · A Attendance · T Teamwork",
+                },
                 { label: "Overall", className: "" },
                 { label: `${formatMonthLong(monthKey)} status`, className: "" },
                 { label: "", className: "" },
-              ].map(({ label, className }, index) => (
+              ].map(({ label, className, hint }, index) => (
                 <th
                   key={label || index}
                   scope="col"
                   className={`px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-400 xl:px-5 ${className}`}
                 >
                   {label}
+                  {hint ? (
+                    <span className="mt-0.5 block text-[10px] font-medium normal-case tracking-normal text-ink-400">
+                      {hint}
+                    </span>
+                  ) : null}
                 </th>
               ))}
             </tr>

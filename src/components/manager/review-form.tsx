@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { CheckCircle2, Loader2, Send } from "lucide-react";
 
-import { RatingControl } from "@/components/manager/rating-control";
+import { RatingControl, ScaleLegend } from "@/components/manager/rating-control";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/states";
 import {
@@ -201,7 +201,8 @@ export function ReviewForm({
             <Alert title="Review not submitted">{errors.form}</Alert>
           ) : null}
 
-          <div className="space-y-5">
+          <div className="space-y-3">
+            <ScaleLegend />
             <RatingControl
               name="outputQuality"
               label={DIMENSION_LABELS.outputQuality}
@@ -237,7 +238,7 @@ export function ReviewForm({
                 htmlFor="comment"
                 className="text-[13px] font-semibold text-ink-900"
               >
-                Review comment
+                Manager feedback
               </label>
               <span
                 className={cn(
@@ -279,8 +280,9 @@ export function ReviewForm({
               </p>
             ) : (
               <p id="comment-help" className="text-[12px] text-ink-500">
-                Minimum {COMMENT_MIN} characters. This is the only part the AI
-                Growth Coach reads, so specifics matter.
+                Minimum {COMMENT_MIN} characters. {employeeName.split(" ")[0]}{" "}
+                reads this on their own dashboard, and it is the part the AI
+                Growth Coach summarises — so be specific.
               </p>
             )}
           </div>

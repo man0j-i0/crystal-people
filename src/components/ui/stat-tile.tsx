@@ -8,12 +8,14 @@ export function StatTile({
   note,
   icon,
   className,
+  children,
 }: {
   label: string;
   value: ReactNode;
   note?: ReactNode;
   icon?: ReactNode;
   className?: string;
+  children?: ReactNode;
 }) {
   return (
     <div
@@ -32,6 +34,7 @@ export function StatTile({
       {note ? (
         <p className="mt-1 text-[12px] leading-5 text-ink-500">{note}</p>
       ) : null}
+      {children}
     </div>
   );
 }

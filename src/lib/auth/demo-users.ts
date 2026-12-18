@@ -20,7 +20,7 @@ export interface DemoUser {
   role: Role;
   jobTitle: string;
   department: string;
-  /** Short note shown on the sign-in card to guide evaluation. */
+  /** One line of context shown beside the account on the sign-in screen. */
   demoNote: string;
 }
 
@@ -32,7 +32,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
     role: "manager",
     jobTitle: "Engineering Manager",
     department: "Engineering",
-    demoNote: "Manages 4 engineers with six months of review history",
+    demoNote: "Four direct reports in Engineering",
   },
   {
     id: "10000000-0000-4000-8000-000000000002",
@@ -41,7 +41,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
     role: "manager",
     jobTitle: "Design Lead",
     department: "Design",
-    demoNote: "Manages 1 designer — a smaller team to compare against",
+    demoNote: "One direct report in Design",
   },
   {
     id: "20000000-0000-4000-8000-000000000001",
@@ -50,7 +50,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
     role: "employee",
     jobTitle: "Software Engineer II",
     department: "Engineering",
-    demoNote: "Six months of steadily improving scores",
+    demoNote: "Scores have climbed steadily since June",
   },
   {
     id: "20000000-0000-4000-8000-000000000002",
@@ -59,7 +59,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
     role: "employee",
     jobTitle: "Senior Software Engineer",
     department: "Engineering",
-    demoNote: "Consistently high performer",
+    demoNote: "Consistently strong in every month on record",
   },
   {
     id: "20000000-0000-4000-8000-000000000003",
@@ -68,7 +68,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
     role: "employee",
     jobTitle: "Software Engineer I",
     department: "Engineering",
-    demoNote: "Strong output, a recurring attendance pattern",
+    demoNote: "Strong delivery, with attendance raised repeatedly",
   },
   {
     id: "20000000-0000-4000-8000-000000000004",
@@ -77,7 +77,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
     role: "employee",
     jobTitle: "Software Engineer I",
     department: "Engineering",
-    demoNote: "New joiner with no reviews yet — exercises empty states",
+    demoNote: "Joined recently, no reviews yet",
   },
   {
     id: "20000000-0000-4000-8000-000000000005",
@@ -86,7 +86,7 @@ export const DEMO_USERS: readonly DemoUser[] = [
     role: "employee",
     jobTitle: "Product Designer",
     department: "Design",
-    demoNote: "A single review — exercises the short-history path",
+    demoNote: "One review so far, from November",
   },
 ];
 

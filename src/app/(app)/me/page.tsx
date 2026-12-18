@@ -41,12 +41,6 @@ import { DIMENSION_LABELS, type ReviewWithPeople } from "@/lib/types";
 
 export const metadata = { title: "My reviews" };
 
-/**
- * Per-request by design: this screen depends on the demo session cookie and on
- * which calendar month it is, so there is no static shell worth prerendering.
- */
-export const instant = false;
-
 function HistorySkeleton() {
   return (
     <div className="space-y-6">
@@ -145,22 +139,17 @@ async function MyHistory({
   const reviews = result.data;
 
   if (reviews.length === 0) {
+    // One panel, not two: an empty coaching card next to an empty history card
+    // would say the same thing twice. The coach needs review text to work from,
+    // so it appears once the first review lands.
     return (
-      <div className="space-y-6">
-        <Card>
-          <EmptyState
-            icon={<FileText className="size-5" aria-hidden />}
-            title="No reviews yet"
-            description={`Your manager has not submitted a monthly review for you yet. Once they do, your scores, their written feedback and your trend over time will appear here.`}
-          />
-        </Card>
-        <GrowthCoachPanel
-          employeeId={employeeId}
-          firstName={firstName}
-          hasHistory={false}
-          historyFingerprint="none"
+      <Card>
+        <EmptyState
+          icon={<FileText className="size-5" aria-hidden />}
+          title="No reviews yet"
+          description="Your manager has not submitted a monthly review for you yet. Once they do, your scores, their written feedback, your trend over time and a coaching summary drawn from it will all appear here."
         />
-      </div>
+      </Card>
     );
   }
 
@@ -241,10 +230,11 @@ async function MyHistory({
       </div>
 
       {reviews.length === 1 ? (
-        <Alert tone="info" title="One review so far">
-          Trends appear once you have a second monthly review to compare
-          against. Your scores and feedback for{" "}
-          {formatMonthLong(dateToMonthKey(latest.reviewMonth))} are below.
+        <Alert tone="info" title="Trend charts need a second review">
+          A trend needs two points. Your{" "}
+          {formatMonthLong(dateToMonthKey(latest.reviewMonth))} scores and your
+          manager&rsquo;s written feedback are in the history below, and the
+          charts will appear here once next month&rsquo;s review is submitted.
         </Alert>
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
@@ -277,7 +267,6 @@ async function MyHistory({
       <GrowthCoachPanel
         employeeId={employeeId}
         firstName={firstName}
-        hasHistory
         historyFingerprint={`${reviews.length}:${latest.updatedAt}`}
       />
 
@@ -291,7 +280,7 @@ async function MyHistory({
             newest first
           </p>
         </div>
-        <ReviewTimeline reviews={reviews} />
+        <ReviewTimeline reviews={reviews} viewerId={employeeId} />
       </section>
     </div>
   );

@@ -16,12 +16,6 @@ import { currentMonthKey, formatMonthLong } from "@/lib/utils/month";
 
 export const metadata = { title: "Team overview" };
 
-/**
- * Per-request by design: this screen depends on the demo session cookie and on
- * which calendar month it is, so there is no static shell worth prerendering.
- */
-export const instant = false;
-
 function TeamSkeleton() {
   return (
     <div className="space-y-6">
@@ -57,6 +51,31 @@ function TeamSkeleton() {
           ))}
         </div>
       </Card>
+    </div>
+  );
+}
+
+/**
+ * Review completion for the month, derived from the same counts shown above —
+ * no new data, just a faster read than comparing two numbers.
+ */
+function ReviewProgress({ done, total }: { done: number; total: number }) {
+  const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+  return (
+    <div
+      className="mt-3"
+      role="progressbar"
+      aria-valuenow={done}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-label={`${done} of ${total} reviews written this month`}
+    >
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas ring-1 ring-inset ring-line">
+        <div
+          className="h-full rounded-full bg-brand-600 transition-[width] duration-300"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
     </div>
   );
 }
@@ -129,7 +148,9 @@ async function TeamOverview({
               ? "This month is complete"
               : `${members.length - reviewedCount} still to write`
           }
-        />
+        >
+          <ReviewProgress done={reviewedCount} total={members.length} />
+        </StatTile>
         <StatTile
           label="Team average"
           icon={<TrendingUp className="size-4" aria-hidden />}

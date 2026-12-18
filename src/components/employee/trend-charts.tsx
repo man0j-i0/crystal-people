@@ -28,11 +28,97 @@ const AXIS = {
   tick: { fill: "var(--color-ink-400)", fontSize: 11 },
 };
 
-const SERIES = [
-  { key: "outputQuality", colour: "var(--color-chart-quality)" },
-  { key: "attendance", colour: "var(--color-chart-attendance)" },
-  { key: "teamwork", colour: "var(--color-chart-teamwork)" },
-] as const;
+type MarkerShape = "circle" | "square" | "triangle";
+
+/**
+ * Three dimensions are plotted on one 1–5 axis, so identical scores sit on
+ * exactly the same pixels. Colour alone cannot separate them — the top line
+ * simply hides the ones underneath. Each series therefore carries three
+ * redundant encodings: hue, dash pattern and marker shape. Where lines
+ * coincide, the dash gaps let the series underneath show through.
+ */
+const SERIES: ReadonlyArray<{
+  key: "outputQuality" | "attendance" | "teamwork";
+  colour: string;
+  dash?: string;
+  marker: MarkerShape;
+}> = [
+  { key: "outputQuality", colour: "var(--color-chart-quality)", marker: "circle" },
+  {
+    key: "attendance",
+    colour: "var(--color-chart-attendance)",
+    dash: "6 3",
+    marker: "square",
+  },
+  {
+    key: "teamwork",
+    colour: "var(--color-chart-teamwork)",
+    dash: "2 3",
+    marker: "triangle",
+  },
+];
+
+/** Marker path for one data point, drawn in the series colour. */
+function Marker({
+  cx,
+  cy,
+  shape,
+  colour,
+  size = 3.2,
+}: {
+  cx?: number;
+  cy?: number;
+  shape: MarkerShape;
+  colour: string;
+  size?: number;
+}) {
+  if (cx == null || cy == null) return null;
+
+  const common = {
+    fill: "var(--color-surface)",
+    stroke: colour,
+    strokeWidth: 1.75,
+  };
+
+  if (shape === "square") {
+    const s = size * 1.75;
+    return <rect x={cx - s / 2} y={cy - s / 2} width={s} height={s} {...common} />;
+  }
+  if (shape === "triangle") {
+    const s = size * 2.1;
+    const points = `${cx},${cy - s * 0.6} ${cx + s * 0.55},${cy + s * 0.45} ${
+      cx - s * 0.55
+    },${cy + s * 0.45}`;
+    return <polygon points={points} {...common} />;
+  }
+  return <circle cx={cx} cy={cy} r={size} {...common} />;
+}
+
+/** Legend swatch that mirrors the line's dash pattern and marker. */
+function LegendSwatch({
+  colour,
+  dash,
+  shape,
+}: {
+  colour: string;
+  dash?: string;
+  shape: MarkerShape;
+}) {
+  return (
+    <svg width="26" height="12" viewBox="0 0 26 12" aria-hidden focusable="false">
+      <line
+        x1="1"
+        y1="6"
+        x2="25"
+        y2="6"
+        stroke={colour}
+        strokeWidth="2"
+        strokeDasharray={dash}
+      />
+      <Marker cx={13} cy={6} shape={shape} colour={colour} size={3} />
+    </svg>
+  );
+}
 
 interface TooltipPayloadItem {
   dataKey?: string | number;
@@ -81,6 +167,13 @@ function ChartTooltip({
   );
 }
 
+/**
+ * Scores are monthly observations, not a continuous signal. Straight segments
+ * say "we measured here, and here"; a smoothed curve would invent intermediate
+ * values and can overshoot the 1–5 range between points.
+ */
+const INTERPOLATION = "linear";
+
 /** Overall (mean of the three dimensions) over time. */
 export function OverallTrendChart({ data }: { data: TrendPoint[] }) {
   return (
@@ -91,12 +184,12 @@ export function OverallTrendChart({ data }: { data: TrendPoint[] }) {
             <linearGradient id="cp-overall" x1="0" y1="0" x2="0" y2="1">
               <stop
                 offset="0%"
-                stopColor="var(--color-chart-quality)"
-                stopOpacity={0.22}
+                stopColor="var(--color-chart-overall)"
+                stopOpacity={0.18}
               />
               <stop
                 offset="100%"
-                stopColor="var(--color-chart-quality)"
+                stopColor="var(--color-chart-overall)"
                 stopOpacity={0.01}
               />
             </linearGradient>
@@ -112,10 +205,12 @@ export function OverallTrendChart({ data }: { data: TrendPoint[] }) {
             tickLine={false}
             tick={AXIS.tick}
             tickMargin={8}
+            minTickGap={4}
           />
           <YAxis
             domain={[1, 5]}
             ticks={[1, 2, 3, 4, 5]}
+            allowDecimals={false}
             axisLine={false}
             tickLine={false}
             tick={AXIS.tick}
@@ -126,12 +221,12 @@ export function OverallTrendChart({ data }: { data: TrendPoint[] }) {
             content={<ChartTooltip labels={{ overall: "Overall" }} />}
           />
           <Area
-            type="monotone"
+            type={INTERPOLATION}
             dataKey="overall"
-            stroke="var(--color-chart-quality)"
+            stroke="var(--color-chart-overall)"
             strokeWidth={2}
             fill="url(#cp-overall)"
-            dot={{ r: 3, strokeWidth: 2, fill: "var(--color-surface)" }}
+            dot={<Marker shape="circle" colour="var(--color-chart-overall)" />}
             activeDot={{ r: 5 }}
             isAnimationActive={false}
           />
@@ -159,10 +254,12 @@ export function DimensionTrendChart({ data }: { data: TrendPoint[] }) {
               tickLine={false}
               tick={AXIS.tick}
               tickMargin={8}
+              minTickGap={4}
             />
             <YAxis
               domain={[1, 5]}
               ticks={[1, 2, 3, 4, 5]}
+              allowDecimals={false}
               axisLine={false}
               tickLine={false}
               tick={AXIS.tick}
@@ -172,14 +269,15 @@ export function DimensionTrendChart({ data }: { data: TrendPoint[] }) {
               cursor={{ stroke: "var(--color-line-strong)" }}
               content={<ChartTooltip labels={DIMENSION_LABELS} />}
             />
-            {SERIES.map(({ key, colour }) => (
+            {SERIES.map(({ key, colour, dash, marker }) => (
               <Line
                 key={key}
-                type="monotone"
+                type={INTERPOLATION}
                 dataKey={key}
                 stroke={colour}
                 strokeWidth={2}
-                dot={{ r: 2.5, strokeWidth: 2, fill: "var(--color-surface)" }}
+                strokeDasharray={dash}
+                dot={<Marker shape={marker} colour={colour} />}
                 activeDot={{ r: 4.5 }}
                 isAnimationActive={false}
               />
@@ -188,18 +286,15 @@ export function DimensionTrendChart({ data }: { data: TrendPoint[] }) {
         </ResponsiveContainer>
       </div>
 
-      {/* Legend rendered in HTML so it inherits the product's type scale. */}
+      {/* Legend in HTML so it inherits the product's type scale, and so each
+          entry shows the line style and marker rather than a colour chip. */}
       <ul className="flex flex-wrap gap-x-4 gap-y-1.5 pl-2">
-        {SERIES.map(({ key, colour }) => (
+        {SERIES.map(({ key, colour, dash, marker }) => (
           <li
             key={key}
             className="flex items-center gap-1.5 text-[12px] text-ink-500"
           >
-            <span
-              className="h-0.5 w-4 rounded-full"
-              style={{ backgroundColor: colour }}
-              aria-hidden
-            />
+            <LegendSwatch colour={colour} dash={dash} shape={marker} />
             {DIMENSION_LABELS[key]}
           </li>
         ))}

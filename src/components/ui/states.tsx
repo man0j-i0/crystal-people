@@ -19,14 +19,14 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-3 px-6 py-12 text-center",
+        "flex flex-col items-center justify-center gap-2.5 px-6 py-9 text-center",
         className,
       )}
     >
-      <span className="flex size-11 items-center justify-center rounded-full bg-canvas text-ink-400 ring-1 ring-inset ring-line">
+      <span className="flex size-9 items-center justify-center rounded-full bg-canvas text-ink-400 ring-1 ring-inset ring-line">
         {icon}
       </span>
-      <div className="max-w-sm space-y-1">
+      <div className="max-w-md space-y-1">
         <p className="text-sm font-semibold text-ink-900">{title}</p>
         <p className="text-[13px] leading-5 text-ink-500 text-balance">
           {description}

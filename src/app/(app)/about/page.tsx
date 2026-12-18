@@ -152,7 +152,7 @@ export default function AboutPage() {
                 "The structured response schema contains no score fields, so the model structurally cannot alter a score.",
                 "The system instruction forbids inventing projects, dates, metrics or quotes, and forbids any comment on promotion, pay, performance plans or termination.",
                 "Output is parsed as JSON and validated against a Zod schema before rendering. A malformed response is rejected and surfaced as an error rather than shown.",
-                "With no review history the model is never called at all; the panel shows an empty state instead.",
+                "With no review history the model is never called: the coaching panel is not rendered, and the dashboard explains what will appear once the first review lands. The API refuses the request too, so a direct call cannot bypass it.",
                 "The API key lives only in the server environment and is read inside a server-only module.",
               ].map((item) => (
                 <li key={item} className="flex gap-2">

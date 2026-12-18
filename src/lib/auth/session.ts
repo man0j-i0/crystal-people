@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { DEMO_USERS, findDemoUser, type DemoUser } from "@/lib/auth/demo-users";
 
@@ -27,6 +27,20 @@ export async function requireSessionUser(): Promise<DemoUser> {
   return user;
 }
 
+/**
+ * Whether the current request arrived over HTTPS.
+ *
+ * Keying `secure` off NODE_ENV instead would mark the cookie Secure on a
+ * production build served over plain HTTP — `npm run build && npm start` on
+ * localhost — and the browser would silently drop it, so sign-in would appear
+ * to do nothing. A proxy that terminates TLS (Vercel and most hosts) sets
+ * x-forwarded-proto, which is what we read.
+ */
+async function isHttpsRequest(): Promise<boolean> {
+  const forwarded = (await headers()).get("x-forwarded-proto");
+  return forwarded?.split(",")[0].trim() === "https";
+}
+
 export async function setSessionUser(userId: string): Promise<DemoUser> {
   const user = findDemoUser(userId);
   if (!user) {
@@ -39,7 +53,7 @@ export async function setSessionUser(userId: string): Promise<DemoUser> {
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_MAX_AGE,
-    secure: process.env.NODE_ENV === "production",
+    secure: await isHttpsRequest(),
   });
 
   return user;

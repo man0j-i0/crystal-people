@@ -21,9 +21,22 @@ import { reviewAverage } from "@/lib/utils/score";
 export function ReviewTimeline({
   reviews,
   showEmployeeName = false,
+  viewerId,
+  markLatest = true,
 }: {
   reviews: ReviewWithPeople[];
   showEmployeeName?: boolean;
+  /**
+   * Who is reading. The author line reads "your manager" only on the
+   * employee's own dashboard; a manager looking at a review they wrote sees
+   * "you", and anyone else sees the plain name.
+   */
+  viewerId?: string;
+  /**
+   * Off when the list is a tail of the history — the newest review is shown
+   * elsewhere on the page, so nothing here is the latest.
+   */
+  markLatest?: boolean;
 }) {
   return (
     <ol className="relative space-y-4">
@@ -50,7 +63,7 @@ export function ReviewTimeline({
                 <div className="min-w-0">
                   <h3 className="text-[14px] font-semibold text-ink-900">
                     {formatMonthLong(monthKey)}
-                    {index === 0 ? (
+                    {markLatest && index === 0 ? (
                       <Badge tone="brand" className="ml-2 align-middle">
                         Latest
                       </Badge>
@@ -98,7 +111,11 @@ export function ReviewTimeline({
                       <Avatar name={review.managerName} size="sm" />
                       <span className="text-[12px] text-ink-500">
                         {review.managerName}
-                        <span className="text-ink-400"> · your manager</span>
+                        {viewerId === review.managerId ? (
+                          <span className="text-ink-400"> · you</span>
+                        ) : viewerId === review.employeeId ? (
+                          <span className="text-ink-400"> · your manager</span>
+                        ) : null}
                       </span>
                     </div>
                   </div>

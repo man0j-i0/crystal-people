@@ -35,11 +35,15 @@
   --color-score-high: #15896a;
   --color-score-high-bg: #eaf7f2;
 
-  /* Chart series */
+  /* Chart series.
+     Three hues that stay distinct for deuteranopia/protanopia and also
+     differ in lightness, so the series are separable in greyscale. Line
+     style and marker shape carry the same information (see trend-charts),
+     because colour alone is not an accessible encoding. */
   --color-chart-quality: #0e7490;
-  --color-chart-attendance: #4f46e5;
-  --color-chart-teamwork: #ea7317;
-  --color-chart-overall: #0d1526;
+  --color-chart-attendance: #9a3412;
+  --color-chart-teamwork: #334155;
+  --color-chart-overall: #0e7490;
 
   --radius-card: 0.875rem;
 

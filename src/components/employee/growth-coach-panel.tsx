@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Clock,
-  KeyRound,
   Lightbulb,
   RefreshCw,
   Sparkles,
@@ -34,13 +33,59 @@ type State =
   | { phase: "empty"; message: string }
   | { phase: "error"; code: CoachErrorCode; message: string };
 
-const ERROR_TITLES: Partial<Record<CoachErrorCode, string>> = {
-  not_configured: "Growth Coach is not configured",
-  rate_limited: "AI rate limit reached",
-  invalid_response: "The AI response could not be used",
-  upstream_error: "The AI service is unavailable",
-  unauthorized: "Not available for this account",
+/**
+ * Employee-facing copy for every failure the endpoint can return.
+ *
+ * The API's own messages name environment variables and HTTP conditions,
+ * which is right for a developer reading a response body and wrong for an
+ * employee reading their own review page. These say what happened and what
+ * the person can do, without pretending the feature worked. The operational
+ * detail stays in the server logs, the README and the About page.
+ */
+const ERROR_COPY: Record<
+  CoachErrorCode,
+  { title: string; body: string; retryable: boolean }
+> = {
+  not_configured: {
+    title: "Coaching summary unavailable",
+    body: "This demo is running without the AI service connected, so there is no summary to show. Your reviews below are unaffected.",
+    retryable: false,
+  },
+  rate_limited: {
+    title: "Too many requests just now",
+    body: "The coaching service is busy. Wait a minute and try again.",
+    retryable: true,
+  },
+  invalid_response: {
+    title: "Couldn't produce a usable summary",
+    body: "The coaching service returned something we couldn't read, so nothing is shown rather than something unreliable. Try again.",
+    retryable: true,
+  },
+  upstream_error: {
+    title: "Coaching summary unavailable",
+    body: "The coaching service didn't respond. This doesn't affect your reviews — try again shortly.",
+    retryable: true,
+  },
+  unauthorized: {
+    title: "Not available for this account",
+    body: "You can only see coaching insights for your own reviews.",
+    retryable: false,
+  },
+  bad_request: {
+    title: "Coaching summary unavailable",
+    body: "We couldn't request a summary for this account. Try reloading the page.",
+    retryable: true,
+  },
+  no_history: {
+    title: "Nothing to analyse yet",
+    body: "There are no reviews on record yet, so there is nothing for the coach to read.",
+    retryable: false,
+  },
 };
+
+function copyFor(code: CoachErrorCode) {
+  return ERROR_COPY[code] ?? ERROR_COPY.upstream_error;
+}
 
 function BulletList({
   icon,
@@ -122,25 +167,14 @@ function CoachSkeleton() {
 export function GrowthCoachPanel({
   employeeId,
   firstName,
-  hasHistory,
   historyFingerprint,
 }: {
   employeeId: string;
   firstName: string;
-  hasHistory: boolean;
   /** Changes when a new review lands, which re-runs the analysis. */
   historyFingerprint: string;
 }) {
-  // Derived, not set in an effect: with no reviews there is nothing to fetch.
-  const [state, setState] = useState<State>(() =>
-    hasHistory
-      ? { phase: "idle" }
-      : {
-          phase: "empty",
-          message:
-            "There are no reviews yet, so there is nothing for the coach to analyse.",
-        },
-  );
+  const [state, setState] = useState<State>({ phase: "idle" });
   const requestedFor = useRef<string | null>(null);
 
   const generate = useCallback(async () => {
@@ -197,19 +231,18 @@ export function GrowthCoachPanel({
 
   // Run once per employee + history version; a resubmitted review re-runs it.
   useEffect(() => {
-    if (!hasHistory) return;
-
     const key = `${employeeId}:${historyFingerprint}`;
     if (requestedFor.current === key) return;
     requestedFor.current = key;
     void generate();
-  }, [employeeId, historyFingerprint, hasHistory, generate]);
+  }, [employeeId, historyFingerprint, generate]);
 
   return (
     <Card>
       <CardHeader
         actions={
-          state.phase === "ready" || state.phase === "error" ? (
+          state.phase === "ready" ||
+          (state.phase === "error" && copyFor(state.code).retryable) ? (
             <Button
               variant="secondary"
               size="sm"
@@ -250,21 +283,16 @@ export function GrowthCoachPanel({
 
         {state.phase === "error" ? (
           <Alert
-            tone={state.code === "rate_limited" ? "warning" : "error"}
-            title={ERROR_TITLES[state.code] ?? "Growth Coach unavailable"}
+            tone={
+              state.code === "not_configured"
+                ? "info"
+                : state.code === "rate_limited"
+                  ? "warning"
+                  : "error"
+            }
+            title={copyFor(state.code).title}
           >
-            <p>{state.message}</p>
-            {state.code === "not_configured" ? (
-              <p className="mt-2 flex items-start gap-1.5">
-                <KeyRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                <span>
-                  Add <code className="font-mono text-[12px]">GEMINI_API_KEY</code>{" "}
-                  to <code className="font-mono text-[12px]">.env.local</code> and
-                  restart the server. Everything else on this page works without
-                  it.
-                </span>
-              </p>
-            ) : null}
+            <p>{copyFor(state.code).body}</p>
           </Alert>
         ) : null}
 

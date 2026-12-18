@@ -34,11 +34,7 @@ import { reviewAverage } from "@/lib/utils/score";
 import { ScorePill } from "@/components/ui/score";
 import type { ReviewWithPeople } from "@/lib/types";
 
-/**
- * Per-request by design: this screen depends on the demo session cookie and on
- * which calendar month it is, so there is no static shell worth prerendering.
- */
-export const instant = false;
+export const metadata = { title: "Write a review" };
 
 function FormSkeleton() {
   return (
@@ -153,6 +149,11 @@ async function ReviewWorkspace({
   const existing = reviews.find(
     (review) => dateToMonthKey(review.reviewMonth) === monthKey,
   );
+  // The review for the selected month is rendered in full above, so the
+  // history list below drops it rather than repeating the same card.
+  const earlierReviews = existing
+    ? reviews.filter((review) => review.id !== existing.id)
+    : reviews;
   const monthOptions = recentMonthKeys(12);
 
   return (
@@ -216,7 +217,11 @@ async function ReviewWorkspace({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <ReviewTimeline reviews={[existing]} />
+              <ReviewTimeline
+                reviews={[existing]}
+                viewerId={managerId}
+                markLatest={existing.id === reviews[0]?.id}
+              />
             </CardContent>
           </Card>
         </div>
@@ -248,9 +253,9 @@ async function ReviewWorkspace({
       <section className="space-y-3">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink-900">
-            Previous reviews
+            {existing ? "Earlier reviews" : "Previous reviews"}
           </h2>
-          {reviews.length > 0 ? (
+          {earlierReviews.length > 0 ? (
             <p className="text-[12px] text-ink-400">Newest first</p>
           ) : null}
         </div>
@@ -263,8 +268,20 @@ async function ReviewWorkspace({
               description={`${employee.fullName} has no review history. The review you submit above will be their first.`}
             />
           </Card>
+        ) : earlierReviews.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={<FileText className="size-5" aria-hidden />}
+              title="Nothing before this month"
+              description={`${formatMonthLong(monthKey)} is the only review on record for ${employee.fullName}.`}
+            />
+          </Card>
         ) : (
-          <ReviewTimeline reviews={reviews} />
+          <ReviewTimeline
+                reviews={earlierReviews}
+                viewerId={managerId}
+                markLatest={existing === undefined}
+              />
         )}
       </section>
     </div>
