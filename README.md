@@ -1,5 +1,7 @@
 # Crystal People (Lite)
 
+**Live demo:** [crystal-people-delta.vercel.app](https://crystal-people-delta.vercel.app/)
+
 A monthly employee performance check-in platform. Managers score each direct
 report from 1–5 on **Output Quality**, **Attendance** and **Teamwork**, write one
 honest paragraph, and submit. Employees see their own history, how it has moved
@@ -240,6 +242,10 @@ list is on the **About this demo** page inside the app.
 - Provider calls are limited to 8 per user and 20 per process each minute.
   Cache and counters are per process, so serverless instances do not share them.
   Gemini's project quota remains the backstop across instances.
+- **Regenerate** repeats the request for the same history. A cache hit returns
+  the existing summary; an expired cache or a different instance can call
+  Gemini again. The button disappears while loading. If the request fails, the
+  previous summary is replaced by an error and a retry option.
 
 **Throughout**
 - Loading skeletons on every data region via Suspense boundaries.
@@ -259,9 +265,10 @@ user. The app says so on its own About page rather than implying otherwise.
 
 Within that constraint the prototype is locked down as far as is practical:
 
-- **Row Level Security is ON for both tables with no public policies**. The
-  application accesses them through a server-side service-role client. Verify
-  anonymous access with the project's anon/publishable key before deployment.
+- **Row Level Security is ON for both hosted tables with no policies.** A live
+  check using the project's anon key returned `42501 permission denied` for
+  both tables because the anon role lacks table privileges. Application data
+  access uses a server-side service-role client, which bypasses RLS.
 - The Supabase module is marked `server-only`, which makes importing the
   service-role key into a Client Component a build error.
 - The manager id on a submitted review comes from the session cookie, never the
@@ -290,6 +297,10 @@ and use a shared quota guard for the AI endpoint.
   and forbids any comment on promotion, pay, performance plans or termination.
 - Output failing validation is rejected and surfaced as an error, never shown.
 - With no review history the model is not called at all.
+- Validation checks structure and lengths, not every factual implication in
+  free text. In particular, a single-review development area may appear under
+  the "Recurring development areas" heading; read the original review as the
+  source of truth.
 
 ---
 
@@ -308,15 +319,21 @@ npx tsc --noEmit  # type check only
 
 ## 9. Deployment (Vercel)
 
-1. Push the repository to GitHub.
-2. Import it at [vercel.com/new](https://vercel.com/new) — the Next.js preset is
-   detected automatically.
-3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as server-only environment
-   variables. Add `GEMINI_API_KEY` to enable coaching. Leave
-   `ALLOW_INSECURE_COOKIES` unset; add `GEMINI_MODEL` only if changing models.
-4. Confirm the Google AI Studio project is on the free tier with billing
-   disabled, and check its active model quota. Deploy the Next.js app. It has
-   no build-time database dependency.
+The demo is deployed at [crystal-people-delta.vercel.app](https://crystal-people-delta.vercel.app/).
+The application code was last changed in commit
+[`6d18d55`](https://github.com/man0j-i0/crystal-people/commit/6d18d55d9a1aeec9eb70b61fc995ab6db1f6ef34).
+Vercel Functions run in Dublin (`dub1`), configured in the project dashboard.
+Requests from the audit location reached Vercel's `bom1` edge region and then
+`dub1` for function execution, as shown by `x-vercel-id: bom1::dub1::…` on
+server-rendered pages and `/api/coach`. The hosted Supabase project's region
+was not independently checked.
+
+For a new environment or redeployment, use the Next.js preset and configure
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as server-only variables. Add
+`GEMINI_API_KEY` for coaching. Leave `ALLOW_INSECURE_COOKIES` unset; set
+`GEMINI_MODEL` only when changing models. The Google AI Studio project used for
+this demo was manually confirmed to be on the free tier with paid billing
+disabled. The app has no build-time database dependency.
 
 The same three variables work on any Node host — `npm run build && npm start`.
 
