@@ -241,15 +241,14 @@ export function GrowthCoachPanel({
     <Card>
       <CardHeader
         actions={
-          state.phase === "ready" ||
-          (state.phase === "error" && copyFor(state.code).retryable) ? (
+          state.phase === "error" && copyFor(state.code).retryable ? (
             <Button
               variant="secondary"
               size="sm"
               onClick={() => void generate()}
             >
               <RefreshCw className="size-3.5" aria-hidden />
-              {state.phase === "error" ? "Try again" : "Regenerate"}
+              Try again
             </Button>
           ) : null
         }
@@ -312,7 +311,7 @@ export function GrowthCoachPanel({
 
             <BulletList
               icon={<Target className="size-3" aria-hidden />}
-              title="Recurring development areas"
+              title="Development areas"
               items={state.insight.developmentAreas}
               tone="mid"
               emptyNote="No theme recurs across multiple months."

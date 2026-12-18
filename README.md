@@ -228,7 +228,7 @@ list is on the **About this demo** page inside the app.
 - AI Growth Coach panel.
 
 **AI Growth Coach**
-- Summary, observed improvements, recurring development areas, and 2–3
+- Summary, observed improvements, development areas, and 2–3
   actionable suggestions.
 - Analyses only the employee's real review rows from the database.
 - Structured JSON output via Gemini's `responseSchema`, then parsed and
@@ -242,10 +242,9 @@ list is on the **About this demo** page inside the app.
 - Provider calls are limited to 8 per user and 20 per process each minute.
   Cache and counters are per process, so serverless instances do not share them.
   Gemini's project quota remains the backstop across instances.
-- **Regenerate** repeats the request for the same history. A cache hit returns
-  the existing summary; an expired cache or a different instance can call
-  Gemini again. The button disappears while loading. If the request fails, the
-  previous summary is replaced by an error and a retry option.
+- Successful insights have no manual regenerate control. A new review changes
+  the history fingerprint and automatically requests an updated insight.
+  Recoverable errors show a **Try again** button.
 
 **Throughout**
 - Loading skeletons on every data region via Suspense boundaries.
@@ -298,9 +297,7 @@ and use a shared quota guard for the AI endpoint.
 - Output failing validation is rejected and surfaced as an error, never shown.
 - With no review history the model is not called at all.
 - Validation checks structure and lengths, not every factual implication in
-  free text. In particular, a single-review development area may appear under
-  the "Recurring development areas" heading; read the original review as the
-  source of truth.
+  free text. Read the original review as the source of truth.
 
 ---
 
