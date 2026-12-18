@@ -15,7 +15,7 @@ PostgreSQL, Recharts, Lucide icons and the Google Gemini API.
 
 ```bash
 npm install
-cp .env.example .env.local        # then fill in the values (section 3)
+Copy-Item .env.example .env.local # PowerShell; then fill in section 3
 # run supabase/schema.sql then supabase/seed.sql in the Supabase SQL editor
 npm run dev                       # http://localhost:3000
 ```
@@ -57,7 +57,7 @@ src/
     db/          employees.ts, reviews.ts, mappers.ts, errors.ts, safe.ts
     supabase/    server.ts — the only place the service-role key is read
     ai/          gemini.ts (transport), growth-coach.ts (prompt + validation),
-                 cache.ts, errors.ts
+                 cache.ts, rate-limit.ts, errors.ts
     validation/  review.ts — Zod schemas shared by form and server
     utils/       cn.ts, month.ts, score.ts
     types.ts     Domain types and database row types
@@ -84,8 +84,9 @@ prefixed `NEXT_PUBLIC_`, so none is bundled into client JavaScript.
 |---|---|---|
 | `SUPABASE_URL` | yes | Supabase → Project Settings → Data API → Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Project Settings → API keys → `service_role` |
-| `GEMINI_API_KEY` | no | https://aistudio.google.com/apikey — free tier is enough |
-| `GEMINI_MODEL` | no | Defaults to `gemini-2.5-flash` |
+| `GEMINI_API_KEY` | no | [Google AI Studio API keys](https://aistudio.google.com/apikey) |
+| `GEMINI_MODEL` | no | Defaults to `gemini-3.5-flash-lite` |
+| `ALLOW_INSECURE_COOKIES` | no | Local production-build HTTP testing only; never set on Vercel |
 
 Without `GEMINI_API_KEY` the whole app still works; the Growth Coach panel shows
 a clear "not configured" state. Without the Supabase variables every data screen
@@ -104,7 +105,25 @@ than crashing.
 4. Copy the project URL and the `service_role` key into `.env.local`.
 5. Restart the dev server (Next.js reads env at boot).
 
-Both scripts are idempotent — re-running them changes nothing. To verify:
+In PowerShell, copy the SQL as UTF-8 before pasting it into SQL Editor:
+
+```powershell
+Get-Content -Raw -Encoding utf8 .\supabase\schema.sql | Set-Clipboard
+# Paste and run the schema, then:
+Get-Content -Raw -Encoding utf8 .\supabase\seed.sql | Set-Clipboard
+```
+
+If the project has revoked the default `service_role` table grants, run this
+once in SQL Editor so the server can read and create reviews:
+
+```sql
+grant usage on schema public to service_role;
+grant select on public.employees, public.reviews to service_role;
+grant insert on public.reviews to service_role;
+```
+
+Both scripts are idempotent for these seed IDs; existing rows are left as they
+are. To verify a fresh installation:
 
 ```sql
 select (select count(*) from public.employees) as employees,   -- expect 7
@@ -218,6 +237,9 @@ list is on the **About this demo** page inside the app.
 - Results are cached in-process for 15 minutes, keyed on a fingerprint of the
   review history, so a new review invalidates it immediately and page reloads
   do not burn free-tier quota.
+- Provider calls are limited to 8 per user and 20 per process each minute.
+  Cache and counters are per process, so serverless instances do not share them.
+  Gemini's project quota remains the backstop across instances.
 
 **Throughout**
 - Loading skeletons on every data region via Suspense boundaries.
@@ -237,9 +259,9 @@ user. The app says so on its own About page rather than implying otherwise.
 
 Within that constraint the prototype is locked down as far as is practical:
 
-- **Row Level Security is ON for both tables with no policies**, so the `anon`
-  and `authenticated` Supabase roles can read and write *nothing* through the
-  public API. All access goes through the server-side service-role client.
+- **Row Level Security is ON for both tables with no public policies**. The
+  application accesses them through a server-side service-role client. Verify
+  anonymous access with the project's anon/publishable key before deployment.
 - The Supabase module is marked `server-only`, which makes importing the
   service-role key into a Client Component a build error.
 - The manager id on a submitted review comes from the session cookie, never the
@@ -257,7 +279,7 @@ Within that constraint the prototype is locked down as far as is practical:
 `employees`, enable per-user RLS policies (examples are included, commented out,
 at the bottom of `supabase/schema.sql`), drop the service-role key from the
 request path in favour of the caller's JWT, add an audit trail for review edits,
-and rate-limit the AI endpoint per user.
+and use a shared quota guard for the AI endpoint.
 
 ### AI guardrails
 
@@ -278,6 +300,7 @@ npm run dev     # dev server
 npm run build   # production build (runs TypeScript)
 npm start       # serve the production build
 npm run lint    # ESLint
+npm test        # Node.js regression suite (Node 24)
 npx tsc --noEmit  # type check only
 ```
 
@@ -288,15 +311,18 @@ npx tsc --noEmit  # type check only
 1. Push the repository to GitHub.
 2. Import it at [vercel.com/new](https://vercel.com/new) — the Next.js preset is
    detected automatically.
-3. Add `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `GEMINI_API_KEY` as
-   **Environment Variables** (all environments). Do not mark any of them as
-   public.
-4. Deploy. No other configuration is needed; the app has no build-time database
-   dependency.
+3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as server-only environment
+   variables. Add `GEMINI_API_KEY` to enable coaching. Leave
+   `ALLOW_INSECURE_COOKIES` unset; add `GEMINI_MODEL` only if changing models.
+4. Confirm the Google AI Studio project is on the free tier with billing
+   disabled, and check its active model quota. Deploy the Next.js app. It has
+   no build-time database dependency.
 
 The same three variables work on any Node host — `npm run build && npm start`.
 
-Two notes for a serverless deployment: the AI response cache is per-instance, so
-a cold start just costs one extra Gemini call; and Gemini's free tier is rate
-limited per minute, which the UI surfaces as a retryable "rate limit reached"
-state rather than a crash.
+The coach route allows up to 60 seconds. Its two Gemini attempts have 20-second
+timeouts, separated by one 700 ms delay after a 503, leaving time for database
+reads. The cache and rate limits are per instance, and the provider can still
+return rate limits or be unavailable. The demo data is shared by every visitor;
+their actions are visible to others. Use only synthetic data and restrict access
+if this is deployed beyond evaluation.

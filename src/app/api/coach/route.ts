@@ -9,8 +9,12 @@ import { CoachError } from "@/lib/ai/errors";
 import { generateGrowthInsight } from "@/lib/ai/growth-coach";
 import { isGeminiConfigured } from "@/lib/ai/gemini";
 import { cacheKey, readCache, writeCache } from "@/lib/ai/cache";
+import { consumeCoachBudget } from "@/lib/ai/rate-limit";
 import { coachRequestSchema } from "@/lib/validation/review";
 import type { CoachErrorBody, CoachErrorCode } from "@/lib/types";
+
+// Also fits Vercel Hobby projects without Fluid Compute (60s maximum).
+export const maxDuration = 60;
 
 function fail(
   status: number,
@@ -99,6 +103,28 @@ export async function POST(request: Request) {
     const cached = readCache(key);
     if (cached) {
       return NextResponse.json({ insight: cached, cached: true });
+    }
+
+    // Only a real provider call is charged against the budget; cache hits
+    // above cost no quota. Keyed on the signed-in user, not the subject, so a
+    // manager cannot multiply their allowance by cycling through reports.
+    const budget = consumeCoachBudget(user.id);
+    if (!budget.allowed) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "rate_limited" satisfies CoachErrorCode,
+            message:
+              budget.scope === "user"
+                ? "You have asked for several summaries in a row. Try again in a moment."
+                : "The coaching service is busy right now. Try again in a moment.",
+          },
+        },
+        {
+          status: 429,
+          headers: { "retry-after": String(budget.retryAfterSeconds) },
+        },
+      );
     }
 
     const insight = await generateGrowthInsight({

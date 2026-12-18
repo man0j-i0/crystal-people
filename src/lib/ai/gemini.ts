@@ -14,8 +14,17 @@ import { CoachError } from "@/lib/ai/errors";
  */
 
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-const DEFAULT_MODEL = "gemini-2.5-flash";
-const REQUEST_TIMEOUT_MS = 25_000;
+// gemini-2.5-flash was the original default. Google has since closed that
+// model to new API keys: ListModels still returns it, but generateContent
+// answers 404 "no longer available to new users", naming
+// models/gemini-3.5-flash-lite as the replacement. That is what we use —
+// it is on the free tier and supports structured output.
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+// Two timed attempts plus the retry delay fit within the coach route's 60s
+// function limit, leaving time for its database reads and response handling.
+const REQUEST_TIMEOUT_MS = 20_000;
+/** One short pause before the single retry of a 503. */
+const RETRY_DELAY_MS = 700;
 
 /** Subset of the OpenAPI schema dialect Gemini accepts for structured output. */
 export interface GeminiResponseSchema {
@@ -76,30 +85,41 @@ export async function generateJson({
     );
   }
 
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemInstruction }] },
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature,
+      responseMimeType: "application/json",
+      responseSchema,
+      maxOutputTokens: 1600,
+    },
+  });
+
+  const call = () =>
+    fetch(`${API_BASE}/${encodeURIComponent(geminiModel())}:generateContent`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: "no-store",
+    });
+
   let response: Response;
   try {
-    response = await fetch(
-      `${API_BASE}/${encodeURIComponent(geminiModel())}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature,
-            responseMimeType: "application/json",
-            responseSchema,
-            maxOutputTokens: 1600,
-          },
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        cache: "no-store",
-      },
-    );
+    response = await call();
+    // 503 from this API means "model busy, try later", and it clears within a
+    // second or two. Observed in testing: one request failed, the next
+    // succeeded. Without this an evaluator who loads the page once sees an
+    // error panel for a feature that works. Exactly one retry, only for 503,
+    // so a sustained outage still fails fast rather than doubling every wait.
+    if (response.status === 503) {
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+      response = await call();
+    }
   } catch (cause) {
     const timedOut = cause instanceof Error && cause.name === "TimeoutError";
     throw new CoachError(
@@ -112,9 +132,9 @@ export async function generateJson({
   }
 
   const rawText = await response.text();
-  let body: GeminiResponseBody;
+  let parsed: GeminiResponseBody;
   try {
-    body = JSON.parse(rawText) as GeminiResponseBody;
+    parsed = JSON.parse(rawText) as GeminiResponseBody;
   } catch {
     throw new CoachError(
       "invalid_response",
@@ -137,22 +157,33 @@ export async function generateJson({
         503,
       );
     }
+    // 404 means the model name is unknown to this key, or gated behind an
+    // older access tier. Retrying cannot help, so this is a configuration
+    // fault rather than a transient upstream one — the distinction decides
+    // whether the UI offers a retry button.
+    if (response.status === 404) {
+      throw new CoachError(
+        "not_configured",
+        `The AI service does not offer the configured model (${geminiModel()}) to this API key. Set GEMINI_MODEL to a model the key can use.`,
+        503,
+      );
+    }
     throw new CoachError(
       "upstream_error",
-      body.error?.message
+      parsed.error?.message
         ? `The AI service returned an error (${response.status}).`
         : `The AI service is unavailable (${response.status}).`,
     );
   }
 
-  if (body.promptFeedback?.blockReason) {
+  if (parsed.promptFeedback?.blockReason) {
     throw new CoachError(
       "invalid_response",
       "The AI service declined to answer this request.",
     );
   }
 
-  const candidate = body.candidates?.[0];
+  const candidate = parsed.candidates?.[0];
   const text = candidate?.content?.parts
     ?.map((part) => part.text ?? "")
     .join("")
